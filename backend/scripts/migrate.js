@@ -1,6 +1,5 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const { getDb, closeDb } = require('../config/db');
-const bcrypt = require('bcryptjs');
 
 const runMigrations = async () => {
   const db = getDb();
@@ -143,7 +142,7 @@ const runMigrations = async () => {
     });
     if (!exists) {
       await new Promise((resolve, reject) => {
-        db.run('INSERT INTO academic_sessions (name, is_current) VALUES (?, ?)', [session, session === '2025/2026' ? 1 : 0], function(err) { err ? reject(err) : resolve(); });
+        db.run('INSERT INTO academic_sessions (name, is_current) VALUES (?, ?)', [session, 0], function(err) { err ? reject(err) : resolve(); });
       });
     }
   }
@@ -167,6 +166,8 @@ const runMigrations = async () => {
     if (!columns.some(column => column.name === name)) await new Promise((resolve,reject)=>db.run(`ALTER TABLE users ADD COLUMN ${name} ${type}`,err=>err?reject(err):resolve()));
   }
   for (const operation of ['UPDATE','DELETE']) await new Promise((resolve,reject)=>db.run(`CREATE TRIGGER IF NOT EXISTS audit_no_${operation.toLowerCase()} BEFORE ${operation} ON audit_logs BEGIN SELECT RAISE(ABORT, 'Audit logs are append-only'); END`,err=>err?reject(err):resolve()));
+  await new Promise((resolve,reject)=>db.run('UPDATE academic_sessions SET is_current=0 WHERE is_current=1 AND id<>(SELECT id FROM academic_sessions WHERE is_current=1 ORDER BY name DESC LIMIT 1)',err=>err?reject(err):resolve()));
+  await new Promise((resolve,reject)=>db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_one_current_session ON academic_sessions(is_current) WHERE is_current=1',err=>err?reject(err):resolve()));
   console.log('Migrations completed successfully');
 };
 

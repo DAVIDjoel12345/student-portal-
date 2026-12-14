@@ -20,14 +20,12 @@ const getDb = () => {
   return db;
 };
 
-const closeDb = () => {
-  if (db) {
-    db.close((err) => {
-      if (err) console.error('Error closing database:', err.message);
-      else console.log('Database connection closed');
-      db = null;
-    });
-  }
+const closeDb = async () => {
+  await pending;
+  const connection = db;
+  if (!connection) return;
+  await new Promise((resolve, reject) => connection.close(error => error ? reject(error) : resolve()));
+  if (db === connection) db = null;
 };
 
 const rawRun = (sql, params = []) => new Promise((resolve, reject) => {

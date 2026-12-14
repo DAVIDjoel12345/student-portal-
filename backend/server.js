@@ -9,10 +9,19 @@ const { get, closeDb } = require('./config/db');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  if (!Number.isInteger(hops) || hops < 1) throw new Error('TRUST_PROXY must be a positive number of trusted proxy hops');
+  app.set('trust proxy', hops);
+}
+app.set('json replacer', (key, value) => {
+  if ((key.endsWith('_at') || key === 'locked_until') && typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return value.replace(' ', 'T') + 'Z';
+  return value;
+});
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:3000', credentials: true }));
 app.use(express.json({ limit: '10kb' }));
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 100, standardHeaders: true, legacyHeaders: false }));
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 50, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many sign-in attempts. Try again later.' } }));
 
 app.get('/', (req, res) => res.json({ 
   name: 'Secure Student Academic Record Portal API',
@@ -35,14 +44,22 @@ app.use('/api/admin', require('./routes/adminRoutes'));
 app.use('/api/students', require('./routes/studentRoutes'));
 
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
-app.use((err, req, res, next) => { console.error(err.stack); res.status(err.status || 500).json({ error: err.status === 400 ? 'Invalid JSON request' : 'Internal server error' }); });
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const constraint = err.code === 'SQLITE_CONSTRAINT';
+  const status = constraint ? 409 : (err.status || 500);
+  if (status >= 500) console.error(err.stack);
+  const error = constraint ? 'This value already exists or conflicts with a related record' : status >= 500 && !err.expose ? 'Internal server error' : err.type === 'entity.parse.failed' ? 'Invalid JSON request' : err.message;
+  res.status(status).json({ error });
+});
 
 if (require.main === module) {
-const server = app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-
-const shutdown = () => { server.close(() => { closeDb(); process.exit(0); }); };
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
-
+  require('./scripts/migrate').runMigrations().then(() => {
+    const server = app.listen(PORT, () => console.log(`Server running on port ${server.address().port}`));
+    server.on('error', async error => { console.error('Unable to start API:', error.message); await closeDb(); process.exitCode = 1; });
+    const shutdown = () => { server.close(async () => { await closeDb(); process.exit(0); }); };
+    process.on('SIGTERM', shutdown);
+    process.on('SIGINT', shutdown);
+  }).catch(async error => { console.error('Database initialization failed:', error.message); await closeDb(); process.exitCode = 1; });
 }
 module.exports = app;

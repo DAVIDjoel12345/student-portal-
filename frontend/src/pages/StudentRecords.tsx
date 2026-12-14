@@ -15,7 +15,7 @@ const StaffWorkspace = () => {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [registration, setRegistration] = useState({ studentId: '', courseId: '', sessionId: '', semesterId: '' });
-  const refresh = async (q = query) => { const data = await staffService.getStudents(`?q=${encodeURIComponent(q)}`); setStudents(data.students || []); };
+  const refresh = async (q = query) => { try { const data = await staffService.getStudents(`?q=${encodeURIComponent(q)}`); setStudents(data.students || []); } catch(error) {setMessage(error instanceof Error ? error.message : 'Unable to search students');} };
   useEffect(() => { Promise.all([staffService.getStudents(), staffService.getCourses(), staffService.getActivity(), staffService.getAcademicTerms()]).then(([list, courseList, logs, termData]) => { setStudents(list.students || []); setCourses(courseList); setActivity(logs); setTerms(termData); setRegistration((current) => ({ ...current, sessionId: termData.sessions[0] ? String(termData.sessions[0].id) : '', semesterId: termData.semesters[0] ? String(termData.semesters[0].id) : '' })); setForm((current) => ({ ...current, academicSession: termData.sessions[0]?.name || current.academicSession, semester: termData.semesters[0]?.name || current.semester })); }).catch((error) => setMessage(error.message)); }, []);
   const showStudent = async (id: number) => { try { const [studentData, enrollments] = await Promise.all([staffService.getStudent(id), staffService.getStudentEnrollments(id)]); setSelected(studentData); setRegisteredCourses(enrollments); setForm((current) => ({ ...current, studentId: String(id), courseId: '', academicSession: '', semester: '', score: '', reason: '' })); } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to load student registrations'); } };
   const save = async (event: React.FormEvent) => { event.preventDefault(); setBusy(true); setMessage(''); try { await staffService.saveResult({ ...form, studentId: Number(form.studentId), courseId: Number(form.courseId), score: Number(form.score) }); setMessage('Result saved; GPA and CGPA recalculated.'); setActivity(await staffService.getActivity()); if (selected) await showStudent(Number(form.studentId)); } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not save result'); } finally { setBusy(false); } };
@@ -34,61 +34,18 @@ const RecordsView = () => {
   const { user } = useAuth();
   const [records, setRecords] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
-  const [courses, setCourses] = useState<any[]>([]);
   const [logs, setLogs] = useState<any[]>([]);
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
   const [adminTab, setAdminTab] = useState('audit');
   const [adminSearch, setAdminSearch] = useState('');
-  const [form, setForm] = useState({
-    studentId: '', courseId: '', academicSession: '2025/2026',
-    semester: 'First Semester', grade: 'A', gradePoint: '5',
-  });
 
   useEffect(() => {
     if (user?.role === 'admin') {
       adminService.getAuditLogs().then(setLogs).catch((error) => setMessage(error.message));
       return;
     }
-    if (user?.role === 'staff') {
-      Promise.all([staffService.getStudents(), staffService.getCourses(), recordService.getRecords()])
-        .then(([studentList, courseList, academicRecords]) => {
-          setStudents(studentList);
-          setCourses(courseList);
-          setRecords(academicRecords);
-          if (studentList[0] && courseList[0]) {
-            setForm((current) => ({
-              ...current,
-              studentId: String(studentList[0].id),
-              courseId: String(courseList[0].id),
-            }));
-          }
-        })
-        .catch((error) => setMessage(error.message));
-      return;
-    }
     recordService.getRecords().then(setRecords).catch((error) => setMessage(error.message));
   }, [user?.role]);
-
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setMessage('');
-    try {
-      await staffService.saveResult({
-        ...form,
-        studentId: Number(form.studentId),
-        courseId: Number(form.courseId),
-        gradePoint: Number(form.gradePoint),
-      });
-      setMessage('Result saved and GPA recalculated.');
-      setRecords(await recordService.getRecords());
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not save result');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const loadAdminTab = async (tab = adminTab, q = adminSearch) => {
     setAdminTab(tab); setMessage('');
@@ -157,63 +114,6 @@ const RecordsView = () => {
         </div>
       </div>
       {message && <p role="status" className="records-message">{message}</p>}
-      {user?.role === 'staff' && (
-        <section className="records-card result-entry">
-          <h2>Enter semester result</h2>
-          <form onSubmit={save} className="result-form">
-            <label>Student
-              <select required value={form.studentId} onChange={(event) => setForm({ ...form, studentId: event.target.value })}>
-                <option value="">Select student</option>
-                {students.map((student) => (
-                  <option value={student.id} key={student.id}>
-                    {student.student_id} — {student.first_name} {student.last_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>Course
-              <select required value={form.courseId} onChange={(event) => setForm({ ...form, courseId: event.target.value })}>
-                <option value="">Select course</option>
-                {courses.map((course) => (
-                  <option value={course.id} key={course.id}>
-                    {course.course_code} — {course.course_name} ({course.credits} units)
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>Academic session
-              <input required value={form.academicSession} onChange={(event) => setForm({ ...form, academicSession: event.target.value })} />
-            </label>
-            <label>Semester
-              <select value={form.semester} onChange={(event) => setForm({ ...form, semester: event.target.value })}>
-                <option>First Semester</option><option>Second Semester</option><option>Summer</option>
-              </select>
-            </label>
-            <label>Grade
-              <select
-                value={form.grade}
-                onChange={(event) => setForm({
-                  ...form,
-                  grade: event.target.value,
-                  gradePoint: ({ A: '5', B: '4', C: '3', D: '2', E: '1', F: '0' } as Record<string, string>)[event.target.value],
-                })}
-              >
-                <option value="A">A</option><option value="B">B</option><option value="C">C</option>
-                <option value="D">D</option><option value="E">E</option><option value="F">F</option>
-              </select>
-            </label>
-            <label>Grade point
-              <input
-                type="number" min="0" max="5" step="0.5" required value={form.gradePoint}
-                onChange={(event) => setForm({ ...form, gradePoint: event.target.value })}
-              />
-            </label>
-            <button disabled={busy || !students.length || !courses.length}>
-              {busy ? 'Saving…' : 'Save result'}
-            </button>
-          </form>
-        </section>
-      )}
       {records.map((record, index) => (
         <section className="records-card" key={record.id || index}>
           <div className="record-summary">

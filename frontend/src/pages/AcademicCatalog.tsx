@@ -34,7 +34,7 @@ const AcademicCatalog = () => {
     event.preventDefault(); setBusy(true); setError(''); setMessage('');
     try {
       if (kind === 'courses') {
-        const payload = { courseCode: form.courseCode, courseName: form.courseName, credits: Number(form.credits), programmeId: Number(form.programmeId), level: Number(form.level), semesterId: Number(form.semesterId), isActive: courseId ? catalog.courses.find((c) => String(c.id) === courseId)?.is_active ?? true : true };
+        const payload = { courseCode: form.courseCode, courseName: form.courseName, credits: Number(form.credits), programmeId: Number(form.programmeId), level: Number(form.level), semesterId: Number(form.semesterId), isActive: courseId ? Boolean(catalog.courses.find((c) => String(c.id) === courseId)?.is_active) : true };
         if (courseId) await adminService.updateCourse(courseId, payload);
         else await adminService.createCatalogItem(kind, payload);
       } else {
@@ -84,7 +84,7 @@ const AcademicCatalog = () => {
           <label>Course code<input required maxLength={20} value={form.courseCode} onChange={(e) => setForm({ ...form, courseCode: e.target.value.toUpperCase() })} placeholder="CSC 209" /></label>
           <label>Course title<input required maxLength={200} value={form.courseName} onChange={(e) => setForm({ ...form, courseName: e.target.value })} placeholder="System Modeling and Simulation" /></label>
           <label>Credit units<input type="number" min="1" max="6" required value={form.credits} onChange={(e) => setForm({ ...form, credits: e.target.value })} /></label>
-          <label>Programme<select required value={form.programmeId} onChange={(e) => setForm({ ...form, programmeId: e.target.value })}><option value="">Select programme</option>{catalog.programmes.filter((p) => p.is_active).map((p) => <option key={p.id} value={p.id}>{p.name} — {p.department}</option>)}</select></label>
+          <label>Programme<select required value={form.programmeId} onChange={(e) => setForm({ ...form, programmeId: e.target.value })}><option value="">Select programme</option>{catalog.programmes.filter((p) => p.is_active && p.department_active).map((p) => <option key={p.id} value={p.id}>{p.name} — {p.department}</option>)}</select></label>
           <label>Level<select required value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>{[100,200,300,400,500,600,700,800].map((level) => <option key={level} value={level}>{level}</option>)}</select></label>
           <label>Semester<select required value={form.semesterId} onChange={(e) => setForm({ ...form, semesterId: e.target.value })}><option value="">Select semester</option>{catalog.semesters.filter((s) => s.is_active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         </> : <>

@@ -40,7 +40,10 @@ Open `http://localhost:3000`. The frontend defaults to `http://localhost:5000/ap
 ```sh
 npm --prefix backend test
 npm --prefix frontend run build
+npm --prefix frontend run test:browser
 ```
+
+Browser checks use installed Google Chrome on macOS, `CHROME_EXECUTABLE_PATH` when provided, or Playwright Chromium (`cd frontend && npx playwright install chromium`). They start isolated local services on port 3100.
 
 API regression tests use an isolated in-memory SQLite database and cover weighted GPA/CGPA, student isolation, registration and grading, OTP lockout/reuse, administrator authorization, account creation, session revocation, health checks and CORS.
 
@@ -56,6 +59,8 @@ Open `http://localhost:3000`. SQLite is persisted in the `portal_data` volume. T
 
 For production, set `NODE_ENV=production`, the exact `CORS_ORIGIN`, `VITE_API_URL=/api`, and valid `BREVO_API_KEY` and `BREVO_FROM_EMAIL` for OTP delivery. Production sign-in fails if email delivery is not configured; codes are never printed in production. Terminate HTTPS at the deployment ingress. Back up the SQLite volume and use a single backend instance; this configuration does not use PostgreSQL.
 
-`GET /api/health` checks the database. Access tokens expire after two hours. Suspension, password resets and role changes revoke existing access. Administrator changes use the current authenticated admin session, without additional password or OTP prompts. Academic identity is read-only for students; they can update their phone and change their password.
+`npm start` initializes the SQLite schema before accepting requests. `GET /api/health` checks the database. Access tokens expire after two hours. Suspension, password resets and role changes revoke existing access. Administrator changes use the current authenticated admin session, without additional password or OTP prompts. Academic identity is read-only for students; they can update their phone and change their password.
 
 The documents in `docs/` describe earlier project designs and may reference PostgreSQL, SMTP or workflows that differ from this SQLite implementation. This README and executable tests describe the current setup.
+
+Catalogue changes return validation errors for invalid or duplicate entries. Registered courses retain their credit units, programme, level and semester so edits cannot change historical GPA. Create a replacement course when these academic fields change. Set `TRUST_PROXY=1` only behind a single trusted reverse proxy (Compose sets this for its Nginx service).
