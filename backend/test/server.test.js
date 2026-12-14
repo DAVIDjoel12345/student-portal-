@@ -171,7 +171,7 @@ test('malformed JSON returns a readable error and audit timestamps identify UTC'
 
 test('normal server startup initializes a fresh database before serving requests',async()=>{
  const {spawn}=require('node:child_process');
- const child=spawn(process.execPath,[require('node:path').join(__dirname,'../server.js')],{env:{...process.env,DATABASE_PATH:':memory:',PORT:'0'},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,[require('node:path').join(__dirname,'../server.js')],{env:{...process.env,DATABASE_PATH:':memory:',PORT:'0',TRUST_PROXY:'true'},stdio:['ignore','pipe','pipe']});
  let startup='';child.stderr.on('data',chunk=>{startup+=chunk;});
  try{
   const port=await new Promise((resolve,reject)=>{
@@ -183,4 +183,12 @@ test('normal server startup initializes a fresh database before serving requests
   const response=await fetch(`http://127.0.0.1:${port}/api/health`);
   assert.equal(response.status,200);assert.equal((await response.json()).database,'connected');
  }finally{if(child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}}
+});
+
+test('Railway trust-proxy settings accept legacy booleans and bounded hop counts',()=>{
+ const {parseTrustProxy}=require('../config/runtime');
+ for(const value of [undefined,'','false','0'])assert.equal(parseTrustProxy(value),false);
+ for(const value of ['true','1'])assert.equal(parseTrustProxy(value),1);
+ assert.equal(parseTrustProxy('2'),2);
+ for(const value of ['-1','1.5','invalid','Infinity',' '])assert.throws(()=>parseTrustProxy(value),/TRUST_PROXY/);
 });

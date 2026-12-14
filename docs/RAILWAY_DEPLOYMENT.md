@@ -1,94 +1,81 @@
-# Production deployment on Railway
+# Railway deployment
 
-This repository is a monorepo. Deploy the API and web frontend as separate Railway services, plus a Railway PostgreSQL service. Keep the Root Directory at `/` (the repository root) for both app services: the Dockerfiles use repository-root build contexts.
+The current API uses SQLite, not PostgreSQL. Deploy the backend and frontend as separate services from this repository. Keep existing database services and volumes until you have backed up and verified their contents; setting PostgreSQL variables does not migrate data into SQLite.
 
-## 1. PostgreSQL service
+## Backend
 
-Create a PostgreSQL service in the Railway project. Keep it private; do not enable public networking unless you have a specific operational need. Use Railway variable references on the backend service for the database values (replace `Postgres` below if Railway gave the database service another name):
-
-```text
-DB_HOST=${{Postgres.PGHOST}}
-DB_PORT=${{Postgres.PGPORT}}
-DB_NAME=${{Postgres.PGDATABASE}}
-DB_USER=${{Postgres.PGUSER}}
-DB_PASSWORD=${{Postgres.PGPASSWORD}}
-DB_SSL=false
-```
-
-These are backend service variables, not values to commit to this repository. If you choose a database connection mode requiring TLS, configure and validate TLS against the database provider’s CA rather than disabling certificate verification.
-
-## 2. Backend service
-
-Connect the GitHub repository and create a service named `backend`.
+Use these service settings:
 
 - Root Directory: `/`
-- Builder: Dockerfile
-- Dockerfile path: `backend/Dockerfile`
-- Pre-deploy command: `npm run db:migrate`
+- Dockerfile path: `backend/Dockerfile` (or variable `RAILWAY_DOCKERFILE_PATH=backend/Dockerfile`)
+- Start command: leave empty to use the image's `node server.js`
+- Pre-deploy command: leave empty. Startup applies SQLite migrations against the mounted volume.
 - Health check: `/api/health`
 - Health check timeout: 300 seconds
-- Restart policy: on failure
-- Public networking: generate a Railway domain for the API
+- Attach a persistent volume at `/app/data` and use one backend replica.
 
-Set these variables on the backend service:
+Set the backend variables:
 
-```text
+```dotenv
 NODE_ENV=production
-TRUST_PROXY=true
-JWT_SECRET=<a fresh random value of at least 32 characters>
-CORS_ORIGIN=https://<your-frontend-domain>
-SMTP_HOST=<your SMTP host>
-SMTP_PORT=587
-SMTP_SECURE=false
-SMTP_USER=<SMTP username>
-SMTP_PASSWORD=<SMTP password>
-SMTP_FROM=<verified sender address>
+JWT_SECRET=<private random secret of at least 32 characters>
+TRUST_PROXY=1
+CORS_ORIGIN=https://<frontend-domain>
+DATABASE_PATH=/app/data/academic_portal.db
+RAILWAY_RUN_UID=0
+BREVO_API_KEY=<private Brevo API key>
+BREVO_FROM_EMAIL=<verified sender email>
+BREVO_FROM_NAME=Academic Record Portal
 ```
 
-Generate the JWT secret locally with `openssl rand -hex 32`; enter it directly into Railway’s secret variable editor. Do not put production secrets in `.env`, Git, build arguments, or logs. Use the SMTP provider’s correct port/security combination and verify its sender domain before production. The app deliberately refuses to start in production when SMTP credentials are missing because email OTP is required.
+Generate a secret locally with `openssl rand -hex 32` and enter it in Railway's variable editor. Keep the same secret across restarts. Do not use the `.env.example` placeholder. Let Railway supply `PORT`; the backend listens on that port.
 
-Run the migration as a pre-deploy command and check `/api/health` before activating a deployment. The health endpoint checks PostgreSQL too. Back up any existing production database before deploying schema changes; inspect Railway deploy logs and verify a healthy response before directing users to the new service.
+Railway mounts volumes as root. `RAILWAY_RUN_UID=0` is Railway's documented setting for images whose default user cannot write to the mounted volume. Build-time directory ownership does not change the mounted volume's ownership. See [Railway volume permissions](https://docs.railway.com/volumes).
 
-## 3. Frontend service
+Volumes are not available during pre-deploy commands; migrations run during API startup. See [Railway volume availability](https://docs.railway.com/volumes).
 
-Create a second Railway service from the same repository.
+`TRUST_PROXY=true` is accepted for compatibility and means one trusted proxy. Prefer the explicit value `1` behind Railway's ingress. `DB_*` and SMTP variables belong to older versions; this API uses `DATABASE_PATH` and Brevo. Missing Brevo configuration produces a sign-in delivery error, while a missing/placeholder JWT secret prevents startup.
+
+Generate a backend public domain and check `https://<backend-domain>/api/health` for HTTP 200 with `database: "connected"`.
+
+## Frontend
+
+Use these settings:
 
 - Root Directory: `/frontend`
-- Builder: Dockerfile
 - Dockerfile path: `Dockerfile`
+- If using a custom config-file path, select `/frontend/railway.json`.
+- Start command: leave empty to run Nginx.
 - Health check: `/`
-- Health check timeout: 300 seconds
-- Restart policy: on failure
-- Generate a public Railway domain for the frontend.
-- Add a frontend service variable named `VITE_API_URL` with the value `https://<your-backend-domain>/api` (enter only the URL as its value, not `VITE_API_URL=`), then redeploy so Vite embeds the production API URL in the static app.
-- Update backend `CORS_ORIGIN` to the exact frontend origin, including `https://` and excluding a trailing slash.
+- Set `VITE_API_URL=https://<backend-domain>/api` before building.
 
-The frontend is a static Nginx image and calls the backend’s public HTTPS URL directly; it does not proxy to a Docker Compose hostname. Its production API URL must be set when building the image; changing the runtime variable alone does not rewrite the already-built JavaScript bundle.
+Nginx listens on Railway's `PORT`, defaulting to 80 for Docker Compose. Update backend `CORS_ORIGIN` to match the frontend's exact HTTPS origin without a trailing slash. Changes to `VITE_API_URL` require a frontend rebuild.
 
-## 4. Bootstrap the first administrator
+## First administrator
 
-After the backend and database are healthy, run a one-off command in the backend service/container with temporary variables:
+After the backend is healthy, use a shell in the running backend service so the volume is mounted:
 
 ```sh
-BOOTSTRAP_ADMIN_LOGIN=<private-admin-login> \
-BOOTSTRAP_ADMIN_EMAIL=<admin-email> \
-BOOTSTRAP_ADMIN_NAME="Portal Administrator" \
-BOOTSTRAP_ADMIN_PASSWORD='<unique password of at least 12 characters>' \
+BOOTSTRAP_ADMIN_LOGIN=<private-login> \
+BOOTSTRAP_ADMIN_EMAIL=<your-email> \
+BOOTSTRAP_ADMIN_NAME='Portal Administrator' \
+BOOTSTRAP_ADMIN_PASSWORD='<private-password>' \
 npm run bootstrap-admin
 ```
 
-Use Railway’s one-off command/shell workflow so these values are not committed. The script does not reset an existing account if the login ID is already taken. Remove temporary bootstrap variables after the command completes. Confirm that production OTP email arrives before inviting users.
+Passwords need at least 12 characters and at most 72 UTF-8 bytes. Bootstrap does not reset an existing account. Test OTP delivery to the registered email before inviting users.
 
-## 5. Production smoke checks
+## If the backend crashes
 
-1. Open `https://<backend-domain>/api/health`; expect HTTP 200 with `status: "ok"` and `database: "connected"`.
-2. Open the frontend Railway domain and verify the login page loads over HTTPS.
-3. Sign in with the bootstrap administrator and confirm the six-digit OTP is delivered to the registered email.
-4. Verify account/catalogue administration works and that administrators cannot write grades or alter audit history.
-5. Check Railway logs for startup errors, failed migrations, SMTP errors, CORS rejections, and database connection failures.
+Open the crashed deployment's logs and match the startup error:
 
-Do not use sample accounts or demo passwords in production. Configure a database backup/restore policy and restrict Railway project access before launch.
+| Log error | Action |
+| --- | --- |
+| `TRUST_PROXY must be ...` | Set `TRUST_PROXY=1`, or deploy the compatibility fix. |
+| `JWT_SECRET must be ...` | Set a private random secret of at least 32 characters. |
+| `EACCES`, `SQLITE_CANTOPEN`, `SQLITE_READONLY` | Check the `/app/data` volume mount, `DATABASE_PATH`, and `RAILWAY_RUN_UID=0`. |
+| `Missing script`, `Cannot find module ...server.js` | Clear custom start/pre-deploy commands and use the backend Dockerfile with repository root `/`. |
+| `no such table` | Deploy the startup migration changes; ensure the service is using the intended database path. |
+| Health check times out | Inspect startup logs, use `/api/health`, and let Railway set `PORT`. |
 
-## Railway service configuration note
-
-Build and deploy settings are intentionally configured per service in Railway, not through a repository-root `railway.json`. A shared root config would force its backend Dockerfile path onto the frontend deployment. Railway documents Config as Code as deprecated; use the dashboard settings above, and avoid adding a shared root Railway config file.
+Deploy the commit containing the fixes. A restart of an older image cannot pick up code that has not been pushed to GitHub. Custom Dockerfile settings are documented in [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles).

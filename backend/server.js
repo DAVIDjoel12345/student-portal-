@@ -9,11 +9,7 @@ const { get, closeDb } = require('./config/db');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-if (process.env.TRUST_PROXY) {
-  const hops = Number(process.env.TRUST_PROXY);
-  if (!Number.isInteger(hops) || hops < 1) throw new Error('TRUST_PROXY must be a positive number of trusted proxy hops');
-  app.set('trust proxy', hops);
-}
+app.set('trust proxy', require('./config/runtime').parseTrustProxy(process.env.TRUST_PROXY));
 app.set('json replacer', (key, value) => {
   if ((key.endsWith('_at') || key === 'locked_until') && typeof value === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return value.replace(' ', 'T') + 'Z';
   return value;
