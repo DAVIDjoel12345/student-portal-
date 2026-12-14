@@ -8,7 +8,8 @@ Use these service settings:
 
 - Root Directory: `/`
 - Dockerfile path: `backend/Dockerfile` (or variable `RAILWAY_DOCKERFILE_PATH=backend/Dockerfile`)
-- Start command: leave empty to use the image's `node server.js`
+- Railway Config File: `/railway.json` for the backend. This pins `node server.js` as the start command and clears migration-only pre-deploy commands.
+- If your service does not use config files, set Start Command to `node server.js` with the backend Dockerfile. Never use `npm run migrate` or `npm run db:migrate` as the Start Command; those commands exit after migrations.
 - Pre-deploy command: leave empty. Startup applies SQLite migrations against the mounted volume.
 - Health check: `/api/health`
 - Health check timeout: 300 seconds
@@ -44,7 +45,7 @@ Use these settings:
 
 - Root Directory: `/frontend`
 - Dockerfile path: `Dockerfile`
-- If using a custom config-file path, select `/frontend/railway.json`.
+- Railway Config File: `/frontend/railway.json`. Do not apply the backend root config to this service.
 - Start command: leave empty to run Nginx.
 - Health check: `/`
 - Set `VITE_API_URL=https://<backend-domain>/api` before building.
@@ -76,6 +77,7 @@ Open the crashed deployment's logs and match the startup error:
 | `EACCES`, `SQLITE_CANTOPEN`, `SQLITE_READONLY` | Check the `/app/data` volume mount, `DATABASE_PATH`, and `RAILWAY_RUN_UID=0`. |
 | `Missing script`, `Cannot find module ...server.js` | Clear custom start/pre-deploy commands and use the backend Dockerfile with repository root `/`. |
 | `no such table` | Deploy the startup migration changes; ensure the service is using the intended database path. |
-| Health check times out | Inspect startup logs, use `/api/health`, and let Railway set `PORT`. |
+| Migrations finish but no listener starts | Check the active Start Command. Use `node server.js`, not a migration command. Startup logs must show `API listening on 0.0.0.0:<port>`. |
+| Health check times out | Inspect startup logs, use `/api/health`, and let Railway set `PORT`. The server explicitly binds `0.0.0.0`. |
 
 Deploy the commit containing the fixes. A restart of an older image cannot pick up code that has not been pushed to GitHub. Custom Dockerfile settings are documented in [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles).

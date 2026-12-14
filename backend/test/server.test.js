@@ -169,9 +169,12 @@ test('malformed JSON returns a readable error and audit timestamps identify UTC'
  assert.ok(logs.data.length);assert.match(logs.data[0].created_at,/Z$/);
 });
 
-test('normal server startup initializes a fresh database before serving requests',async()=>{
+test('Railway production startup migrates a persistent database and starts the IPv4 HTTP listener',async()=>{
  const {spawn}=require('node:child_process');
- const child=spawn(process.execPath,[require('node:path').join(__dirname,'../server.js')],{env:{...process.env,DATABASE_PATH:':memory:',PORT:'0',TRUST_PROXY:'true'},stdio:['ignore','pipe','pipe']});
+ const fs=require('node:fs');
+ const directory=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'portal-startup-'));
+ const databasePath=require('node:path').join(directory,'volume','portal.db');
+ const child=spawn(process.execPath,[require('node:path').join(__dirname,'../server.js')],{env:{...process.env,NODE_ENV:'production',DATABASE_PATH:databasePath,PORT:'0',TRUST_PROXY:'true'},stdio:['ignore','pipe','pipe']});
  let startup='';child.stderr.on('data',chunk=>{startup+=chunk;});
  try{
   const port=await new Promise((resolve,reject)=>{
@@ -182,7 +185,9 @@ test('normal server startup initializes a fresh database before serving requests
   });
   const response=await fetch(`http://127.0.0.1:${port}/api/health`);
   assert.equal(response.status,200);assert.equal((await response.json()).database,'connected');
- }finally{if(child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}}
+  assert.match(startup,/migrations finished; opening HTTP listener on 0\.0\.0\.0/);
+  assert.ok(fs.existsSync(databasePath));
+ }finally{if(child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}fs.rmSync(directory,{recursive:true,force:true});}
 });
 
 test('Railway trust-proxy settings accept legacy booleans and bounded hop counts',()=>{
@@ -191,4 +196,20 @@ test('Railway trust-proxy settings accept legacy booleans and bounded hop counts
  for(const value of ['true','1'])assert.equal(parseTrustProxy(value),1);
  assert.equal(parseTrustProxy('2'),2);
  for(const value of ['-1','1.5','invalid','Infinity',' '])assert.throws(()=>parseTrustProxy(value),/TRUST_PROXY/);
+});
+
+test('ports are validated as TCP numbers rather than socket paths',()=>{
+ const {parsePort}=require('../config/runtime');
+ assert.equal(parsePort(undefined),5000);
+ assert.equal(parsePort('8080'),8080);
+ assert.equal(parsePort('0'),0);
+ for(const value of ['-1','65536','not-a-port','8080/socket','1.5'])assert.throws(()=>parsePort(value),/PORT/);
+});
+
+test('Railway config starts the HTTP server instead of the migration CLI',()=>{
+ const config=require('../../railway.json');
+ assert.equal(config.build.dockerfilePath,'backend/Dockerfile');
+ assert.equal(config.deploy.startCommand,'node server.js');
+ assert.deepEqual(config.deploy.preDeployCommand,[]);
+ assert.equal(config.deploy.healthcheckPath,'/api/health');
 });

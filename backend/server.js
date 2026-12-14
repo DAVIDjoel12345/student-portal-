@@ -7,7 +7,7 @@ const rateLimit = require('express-rate-limit');
 const { get, closeDb } = require('./config/db');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = require('./config/runtime').parsePort(process.env.PORT);
 
 app.set('trust proxy', require('./config/runtime').parseTrustProxy(process.env.TRUST_PROXY));
 app.set('json replacer', (key, value) => {
@@ -50,12 +50,32 @@ app.use((err, req, res, next) => {
 });
 
 if (require.main === module) {
+  console.log(`API startup: preparing database before listening on 0.0.0.0:${PORT}`);
+  const startupTimeout = setTimeout(() => {
+    console.error('API startup timed out before the HTTP listener became ready');
+    process.exit(1);
+  }, 120000);
   require('./scripts/migrate').runMigrations().then(() => {
-    const server = app.listen(PORT, () => console.log(`Server running on port ${server.address().port}`));
-    server.on('error', async error => { console.error('Unable to start API:', error.message); await closeDb(); process.exitCode = 1; });
+    console.log(`API startup: migrations finished; opening HTTP listener on 0.0.0.0:${PORT}`);
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      clearTimeout(startupTimeout);
+      console.log(`Server running on port ${server.address().port}`);
+      console.log(`API listening on 0.0.0.0:${server.address().port}; health check /api/health`);
+    });
+    server.on('error', async error => {
+      clearTimeout(startupTimeout);
+      console.error('Unable to start API:', error.message);
+      await closeDb();
+      process.exitCode = 1;
+    });
     const shutdown = () => { server.close(async () => { await closeDb(); process.exit(0); }); };
     process.on('SIGTERM', shutdown);
     process.on('SIGINT', shutdown);
-  }).catch(async error => { console.error('Database initialization failed:', error.message); await closeDb(); process.exitCode = 1; });
+  }).catch(async error => {
+    clearTimeout(startupTimeout);
+    console.error('Database initialization failed:', error.message);
+    await closeDb();
+    process.exitCode = 1;
+  });
 }
 module.exports = app;

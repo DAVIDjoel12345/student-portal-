@@ -87,7 +87,24 @@ jobs:
         run: npm run test:browser
 
       - name: Build production backend image
-        run: docker build -f backend/Dockerfile .
+        run: docker build --tag portal-backend-ci -f backend/Dockerfile .
+
+      - name: Verify production container listens after migrations
+        run: |
+          trap 'docker logs portal-api-smoke; docker rm -f portal-api-smoke >/dev/null' EXIT
+          docker run --detach --name portal-api-smoke \
+            -e PORT=8080 \
+            -e TRUST_PROXY=true \
+            -e JWT_SECRET=ci-only-secret-that-is-not-used-for-real-authentication \
+            -e DATABASE_PATH=/app/data/academic_portal.db \
+            -p 127.0.0.1:18080:8080 portal-backend-ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18080/api/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
 
       - name: Build production frontend image
         run: docker build -f frontend/Dockerfile --build-arg VITE_API_URL=https://api.example.test/api frontend
