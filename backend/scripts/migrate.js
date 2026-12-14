@@ -117,7 +117,8 @@ const runMigrations = async () => {
       db.run(`CREATE INDEX IF NOT EXISTS idx_enrollments_course ON enrollments(course_id)`, (err) => err ? reject(err) : null);
       db.run(`CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id)`, (err) => err ? reject(err) : null);
       db.run(`CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)`, (err) => err ? reject(err) : null);
-    }, (err) => err ? reject(err) : resolve());
+      db.run('SELECT 1', (err) => err ? reject(err) : resolve());
+    });
   });
 
   console.log('Seeding default admin user...');
