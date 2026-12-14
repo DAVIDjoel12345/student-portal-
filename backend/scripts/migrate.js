@@ -182,7 +182,7 @@ const runMigrations = async () => {
 
 if (require.main === module) {
   runMigrations()
-    .then(() => closeDb())
+    .then(() => { closeDb(); setTimeout(() => process.exit(0), 1000); })
     .catch(err => { console.error('Migration failed:', err); process.exit(1); });
 }
 
