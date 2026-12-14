@@ -33,7 +33,7 @@ In another terminal, from the project root:
 npm --prefix frontend start
 ```
 
-Open `http://localhost:3000`. The frontend defaults to `http://localhost:5000/api`; set `VITE_API_URL` to override it. Administrators create departments, programmes, semesters and sessions before courses and student accounts. Staff accounts need a department matching the student's programme department. Course registration checks programme, level, department and semester; grades require an existing registration. Changes exceeding five points require a reason.
+Open `http://localhost:3000`. The frontend defaults to `/api`; Vite proxies local `/api` requests to `http://localhost:5000`. For separate production services, set `VITE_API_URL=https://<backend-domain>/api` before rebuilding the frontend. A backend origin without `/api` is normalized automatically. Administrators create departments, programmes, semesters and sessions before courses and student accounts. Staff accounts need a department matching the student's programme department. Course registration checks programme, level, department and semester; grades require an existing registration. Changes exceeding five points require a reason.
 
 ## Checks
 

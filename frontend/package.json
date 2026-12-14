@@ -15,7 +15,8 @@
     "start": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test:browser": "node test/browser-smoke.cjs"
+    "test:browser": "node test/browser-smoke.cjs",
+    "test": "node --test test/api-url.test.cjs"
   },
   "devDependencies": {
     "@types/react": "^18.3.31",

@@ -1,4 +1,5 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+import { normalizeApiBase } from './apiBase';
+const API_BASE_URL = normalizeApiBase(import.meta.env.VITE_API_URL);
 export class ApiError extends Error {
   constructor(message, status = 0) { super(message); this.name = 'ApiError'; this.status = status; }
 }
@@ -8,7 +9,7 @@ const request = async (path, options = {}) => {
   try {
     const token = sessionStorage.getItem('token');
     response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(options.headers || {}) } });
-  } catch { throw new ApiError('Cannot reach the server. Check your connection and try again.'); }
+  } catch { throw new ApiError('Cannot reach the backend. Check that the API is online and its address and allowed website origin are configured correctly.'); }
   const data = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) { expired(data); throw new ApiError(data?.error || `Request failed (${response.status})`, response.status); }
   if (response.status !== 204 && data === null) throw new ApiError('The server returned an unexpected response.', response.status);
@@ -17,7 +18,7 @@ const request = async (path, options = {}) => {
 const download = async (path, name) => {
   let response;
   try { response = await fetch(`${API_BASE_URL}${path}`, { headers: { Authorization: `Bearer ${sessionStorage.getItem('token') || ''}` } }); }
-  catch { throw new ApiError('Cannot reach the server. Check your connection and try again.'); }
+  catch { throw new ApiError('Cannot reach the backend. Check that the API is online and its address and allowed website origin are configured correctly.'); }
   if (!response.ok) { const data = await response.json().catch(() => null); expired(data); throw new ApiError(data?.error || `Request failed (${response.status})`, response.status); }
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a'); link.href = url; link.download = name;

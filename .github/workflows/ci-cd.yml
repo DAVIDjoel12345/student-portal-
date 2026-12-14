@@ -74,6 +74,10 @@ jobs:
             }
           '
 
+      - name: Validate frontend API URL handling
+        working-directory: frontend
+        run: npm test
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build

@@ -46,7 +46,7 @@ Use these settings:
 - Root Directory: `/frontend`
 - Dockerfile path: `Dockerfile`
 - Railway Config File: `/frontend/railway.json`. Do not apply the backend root config to this service.
-- Start command: leave empty to run Nginx.
+- Start command: `/docker-entrypoint.sh nginx -g "daemon off;"` (pinned in the frontend config). Never use `node server.js` for the frontend Nginx image.
 - Health check: `/`
 - Set `VITE_API_URL=https://<backend-domain>/api` before building.
 
@@ -81,3 +81,9 @@ Open the crashed deployment's logs and match the startup error:
 | Health check times out | Inspect startup logs, use `/api/health`, and let Railway set `PORT`. The server explicitly binds `0.0.0.0`. |
 
 Deploy the commit containing the fixes. A restart of an older image cannot pick up code that has not been pushed to GitHub. Custom Dockerfile settings are documented in [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles).
+
+## Frontend cannot reach the backend
+
+A healthy API can still be blocked by the browser if its CORS origin is wrong. On the backend, set `CORS_ORIGIN` to the frontend HTTPS origin, with no `/login` path. On the frontend, set `VITE_API_URL` to the backend HTTPS origin followed by `/api`, and rebuild/redeploy. The frontend normalizes a bare backend origin to `/api`; it never defaults to a visitor's localhost.
+
+A 502 at the frontend public URL is a separate service startup or networking failure. Check that the frontend uses Root Directory `/frontend`, config `/frontend/railway.json`, and the Nginx start command above. The repository-root config is for the backend and must not be applied to the frontend. Set the frontend domain's target port to the service's actual `PORT`.
