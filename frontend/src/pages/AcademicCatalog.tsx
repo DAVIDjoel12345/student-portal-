@@ -2,10 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { adminService } from '../services/api';
 
 type CatalogData = { departments: any[]; programmes: any[]; sessions: any[]; semesters: any[]; courses: any[] };
-type Props = { verifyAdmin: () => Promise<string> };
 const emptyCatalog: CatalogData = { departments: [], programmes: [], sessions: [], semesters: [], courses: [] };
 
-const AcademicCatalog = ({ verifyAdmin }: Props) => {
+const AcademicCatalog = () => {
   const [catalog, setCatalog] = useState<CatalogData>(emptyCatalog);
   const [kind, setKind] = useState('courses');
   const [courseId, setCourseId] = useState('');
@@ -34,14 +33,13 @@ const AcademicCatalog = ({ verifyAdmin }: Props) => {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true); setError(''); setMessage('');
     try {
-      const token = await verifyAdmin();
       if (kind === 'courses') {
         const payload = { courseCode: form.courseCode, courseName: form.courseName, credits: Number(form.credits), programmeId: Number(form.programmeId), level: Number(form.level), semesterId: Number(form.semesterId), isActive: courseId ? catalog.courses.find((c) => String(c.id) === courseId)?.is_active ?? true : true };
-        if (courseId) await adminService.updateCourse(courseId, payload, token);
-        else await adminService.createCatalogItem(kind, payload, token);
+        if (courseId) await adminService.updateCourse(courseId, payload);
+        else await adminService.createCatalogItem(kind, payload);
       } else {
         const payload = kind === 'departments' || kind === 'sessions' ? { name: form.name } : kind === 'programmes' ? { name: form.name, departmentId: Number(form.departmentId) } : { name: form.name, termOrder: Number(form.termOrder) };
-        await adminService.createCatalogItem(kind, payload, token);
+        await adminService.createCatalogItem(kind, payload);
       }
       setMessage(courseId ? 'Course updated.' : `${kind.slice(0, -1)} saved.`);
       setCourseId(''); setForm({ name: '', departmentId: '', termOrder: '1', courseCode: '', courseName: '', credits: '3', programmeId: '', level: '100', semesterId: '' });
@@ -52,21 +50,21 @@ const AcademicCatalog = ({ verifyAdmin }: Props) => {
 
   const toggleCourse = async (course: any) => {
     setBusy(true); setError('');
-    try { const token = await verifyAdmin(); await adminService.updateCourse(course.id, { courseCode: course.course_code, courseName: course.course_name, credits: course.credits, programmeId: course.programme_id, level: course.level, semesterId: course.semester_id, isActive: !course.is_active }, token); setMessage(`Course ${course.is_active ? 'deactivated' : 'activated'}.`); await load(); }
+    try { await adminService.updateCourse(course.id, { courseCode: course.course_code, courseName: course.course_name, credits: course.credits, programmeId: course.programme_id, level: course.level, semesterId: course.semester_id, isActive: !course.is_active }); setMessage(`Course ${course.is_active ? 'deactivated' : 'activated'}.`); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to change course status'); }
     finally { setBusy(false); }
   };
 
   const toggleReference = async (type: string, item: any) => {
     setBusy(true); setError('');
-    try { const token = await verifyAdmin(); await adminService.setCatalogStatus(type, item.id, !item.is_active, token); setMessage(`${item.name} ${item.is_active ? 'deactivated' : 'activated'}.`); await load(); }
+    try { await adminService.setCatalogStatus(type, item.id, !item.is_active); setMessage(`${item.name} ${item.is_active ? 'deactivated' : 'activated'}.`); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to change status'); }
     finally { setBusy(false); }
   };
 
   const setCurrentSession = async (session: any) => {
     setBusy(true); setError('');
-    try { const token = await verifyAdmin(); await adminService.setCurrentSession(session.id, token); setMessage(`${session.name} is now the current academic session.`); await load(); }
+    try { await adminService.setCurrentSession(session.id); setMessage(`${session.name} is now the current academic session.`); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to set current session'); }
     finally { setBusy(false); }
   };

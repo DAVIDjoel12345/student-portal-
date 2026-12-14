@@ -1,4 +1,5 @@
-const { getDb } = require('../config/db');
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
+const { getDb, closeDb } = require('../config/db');
 const bcrypt = require('bcryptjs');
 
 const runMigrations = async () => {
@@ -117,26 +118,9 @@ const runMigrations = async () => {
       db.run(`CREATE INDEX IF NOT EXISTS idx_enrollments_course ON enrollments(course_id)`, (err) => err ? reject(err) : null);
       db.run(`CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id)`, (err) => err ? reject(err) : null);
       db.run(`CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)`, (err) => err ? reject(err) : null);
-    }, (err) => err ? reject(err) : resolve());
-  });
-
-  console.log('Seeding default admin user...');
-  const adminLoginId = process.env.ADMIN_LOGIN_ID || 'admin';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@123';
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@your-domain.com';
-  const adminDisplayName = process.env.ADMIN_DISPLAY_NAME || 'System Administrator';
-
-  const adminExists = await new Promise((resolve, reject) => {
-    db.get('SELECT id FROM users WHERE login_id = ?', [adminLoginId], (err, row) => err ? reject(err) : resolve(!!row));
-  });
-
-  if (!adminExists) {
-    const hashed = await bcrypt.hash(adminPassword, 10);
-    await new Promise((resolve, reject) => {
-      db.run('INSERT INTO users (login_id, email, password_hash, role, display_name, status) VALUES (?, ?, ?, ?, ?, ?)', [adminLoginId, adminEmail, hashed, 'admin', adminDisplayName, 'active'], function(err) { err ? reject(err) : resolve(); });
+      db.run('SELECT 1', (err) => err ? reject(err) : resolve());
     });
-    console.log(`Default admin created: login=${adminLoginId}, password=${adminPassword}`);
-  }
+  });
 
   console.log('Seeding default departments...');
   const departments = ['Computer Science', 'Mathematics', 'Physics', 'Chemistry', 'Biology', 'Economics', 'Business Administration', 'Law'];
@@ -177,11 +161,17 @@ const runMigrations = async () => {
     }
   }
 
+  const columns = await new Promise((resolve, reject) => db.all('PRAGMA table_info(users)', (err, rows) => err ? reject(err) : resolve(rows)));
+  if (!columns.some(column => column.name === 'phone')) await new Promise((resolve, reject) => db.run('ALTER TABLE users ADD COLUMN phone TEXT', err => err ? reject(err) : resolve()));
+  for (const [name,type] of [['stepup_hash','TEXT'],['stepup_expires_at','TEXT'],['stepup_attempts','INTEGER DEFAULT 0']]) {
+    if (!columns.some(column => column.name === name)) await new Promise((resolve,reject)=>db.run(`ALTER TABLE users ADD COLUMN ${name} ${type}`,err=>err?reject(err):resolve()));
+  }
+  for (const operation of ['UPDATE','DELETE']) await new Promise((resolve,reject)=>db.run(`CREATE TRIGGER IF NOT EXISTS audit_no_${operation.toLowerCase()} BEFORE ${operation} ON audit_logs BEGIN SELECT RAISE(ABORT, 'Audit logs are append-only'); END`,err=>err?reject(err):resolve()));
   console.log('Migrations completed successfully');
 };
 
 if (require.main === module) {
-  runMigrations().catch(err => { console.error('Migration failed:', err); process.exit(1); });
+  runMigrations().then(() => closeDb()).catch(err => { console.error('Migration failed:', err); process.exit(1); });
 }
 
 module.exports = { runMigrations };

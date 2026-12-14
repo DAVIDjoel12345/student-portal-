@@ -6,7 +6,11 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "migrate": "node scripts/migrate.js"
+    "migrate": "node scripts/migrate.js",
+    "test": "node --test",
+    "db:migrate": "node scripts/migrate.js",
+    "bootstrap-admin": "node scripts/bootstrapAdmin.js",
+    "reset-admin-password": "node scripts/resetAdminPassword.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

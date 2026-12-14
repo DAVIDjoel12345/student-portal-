@@ -1,55 +1,15 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
-const { get, run, all } = require('../config/db');
+const bcrypt = require('bcryptjs');
+const { get, run, all, transaction } = require('../config/db');
 const { authenticateToken, requireRole } = require('../middleware/auth');
-
 const router = express.Router();
-
-router.get('/profile', authenticateToken, requireRole('student'), async (req, res) => {
-  try {
-    const student = await get('SELECT id,login_id,email,display_name,program,year,department,created_at FROM users WHERE id=?', [req.user.id]);
-    if (!student) return res.status(404).json({ error: 'Student profile not found' });
-    const enrollments = await all(`SELECT e.id,e.course_id,e.academic_session,e.semester,e.status,e.score,e.grade,e.final_grade,e.created_at,c.course_code,c.course_name,c.credits FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=? ORDER BY e.academic_session DESC,e.semester DESC`, [req.user.id]);
-    res.json({ student, enrollments });
-  } catch (error) { console.error(error); res.status(500).json({ error: 'Unable to load student profile' }); }
-});
-
-router.patch('/profile', authenticateToken, requireRole('student'), [body('displayName').optional().trim().notEmpty(), body('program').optional().trim().notEmpty(), body('year').optional().isInt({ min: 1, max: 6 })], async (req, res) => {
-  const errors = validationResult(req); if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid profile data' });
-  const { displayName, program, year } = req.body;
-  try {
-    const updates = [];
-    const params = [];
-    if (displayName) { updates.push('display_name=?'); params.push(displayName); }
-    if (program) { updates.push('program=?'); params.push(program); }
-    if (year) { updates.push('year=?'); params.push(year); }
-    if (!updates.length) return res.status(400).json({ error: 'No valid fields to update' });
-    params.push(req.user.id);
-    await run(`UPDATE users SET ${updates.join(', ')} WHERE id=?`, params);
-    await run('INSERT INTO audit_logs(user_id,action,resource_type,resource_id,ip_address) VALUES(?,?,?,?,?)', [req.user.id, 'PROFILE_UPDATED', 'user', req.user.id, req.ip]);
-    res.json({ message: 'Profile updated successfully' });
-  } catch (error) { console.error(error); res.status(500).json({ error: 'Unable to update profile' }); }
-});
-
-router.get('/enrollments', authenticateToken, requireRole('student'), async (req, res) => {
-  try {
-    const enrollments = await all(`SELECT e.id,e.course_id,e.academic_session,e.semester,e.status,e.score,e.grade,e.final_grade,c.course_code,c.course_name,c.credits FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=? ORDER BY e.academic_session DESC,e.semester DESC`, [req.user.id]);
-    res.json(enrollments);
-  } catch (error) { console.error(error); res.status(500).json({ error: 'Unable to load enrollments' }); }
-});
-
-router.post('/enrollments', authenticateToken, requireRole('student'), [body('courseId').isInt({ min: 1 }), body('academicSession').trim().notEmpty(), body('semester').trim().notEmpty()], async (req, res) => {
-  const errors = validationResult(req); if (!errors.isEmpty()) return res.status(400).json({ error: 'Invalid enrollment data' });
-  const { courseId, academicSession, semester } = req.body;
-  try {
-    const course = await get('SELECT * FROM courses WHERE id=?', [courseId]);
-    if (!course) return res.status(404).json({ error: 'Course not found' });
-    const existing = await get('SELECT * FROM enrollments WHERE student_id=? AND course_id=? AND academic_session=? AND semester=?', [req.user.id, courseId, academicSession, semester]);
-    if (existing) return res.status(409).json({ error: 'Already enrolled in this course for this session' });
-    await run('INSERT INTO enrollments (student_id,course_id,academic_session,semester,status) VALUES(?,?,?,?,\'enrolled\')', [req.user.id, courseId, academicSession, semester]);
-    await run('INSERT INTO audit_logs(user_id,action,resource_type,resource_id,ip_address,details) VALUES(?,?,?,?,?,?)', [req.user.id, 'ENROLLMENT_REQUESTED', 'enrollment', req.user.id, req.ip, JSON.stringify({ courseId, academicSession, semester })]);
-    res.status(201).json({ message: 'Enrollment request submitted successfully' });
-  } catch (error) { console.error(error); res.status(500).json({ error: 'Unable to submit enrollment request' }); }
-});
-
-module.exports = router;
+router.use(authenticateToken);
+const profile = id => get('SELECT s.*,u.email,u.phone FROM students s JOIN users u ON u.id=s.user_id WHERE u.id=?', [id]);
+router.get('/me', requireRole('student'), async (req,res,next) => { try { const row=await profile(req.user.id); if(!row)return res.status(404).json({error:'Student profile not found'}); res.json(row); }catch(e){next(e);} });
+router.get('/me/courses', requireRole('student'), async(req,res,next)=>{try{res.json(await all('SELECT e.*,e.id AS enrollment_id,c.course_code,c.course_name,c.credits FROM enrollments e JOIN courses c ON c.id=e.course_id JOIN students s ON s.id=e.student_id WHERE s.user_id=? ORDER BY e.academic_session DESC,e.semester', [req.user.id]));}catch(e){next(e);}});
+router.get('/activity', requireRole('student'), async(req,res,next)=>{try{res.json(await all('SELECT * FROM audit_logs WHERE user_id=? ORDER BY id DESC LIMIT 50',[req.user.id]));}catch(e){next(e);}});
+router.get('/summary', requireRole('student'), async(req,res,next)=>{try{const rows=await all(require('./recordRoutes').recordsQuery+' WHERE s.user_id=? ORDER BY c.academic_session,c.semester',[req.user.id]);const pending=await get("SELECT COUNT(*) AS count FROM enrollments e JOIN students s ON s.id=e.student_id WHERE s.user_id=? AND e.status='enrolled'",[req.user.id]);res.json({courses_in_progress:pending.count,semesters:rows.map(r=>({...r,courses:JSON.parse(r.courses)})),cgpa:rows.at(-1)?.cumulative_gpa||0});}catch(e){next(e);}});
+router.patch('/me/phone',requireRole('student'),async(req,res,next)=>{try{if(typeof req.body.phone!=='string'||!/^\+?\d{7,15}$/.test(req.body.phone))return res.status(400).json({error:'Invalid phone number'});await run('UPDATE users SET phone=? WHERE id=?',[req.body.phone,req.user.id]);await run("INSERT INTO audit_logs(user_id,action,resource_type) VALUES(?,'PHONE_UPDATED','user')",[req.user.id]);res.json({message:'Phone updated'});}catch(e){next(e);}});
+router.post('/me/password',requireRole('student'),async(req,res,next)=>{try{const {currentPassword,newPassword}=req.body;if(typeof currentPassword!=='string'||typeof newPassword!=='string'||newPassword.length<12||Buffer.byteLength(newPassword)>72)return res.status(400).json({error:'New password must be at least 12 characters and at most 72 bytes'});const user=await get('SELECT password_hash FROM users WHERE id=?',[req.user.id]);if(!await bcrypt.compare(currentPassword,user.password_hash))return res.status(401).json({error:'Current password is incorrect'});await run('UPDATE users SET password_hash=?,token_version=token_version+1,otp_hash=NULL,otp_expires_at=NULL WHERE id=?',[await bcrypt.hash(newPassword,12),req.user.id]);res.json({message:'Password changed. Sign in again.'});}catch(e){next(e);}});
+router.post('/',requireRole('admin'),async(req,res,next)=>{try{const {firstName,lastName,email,studentId,programmeId,year,password}=req.body;if(![firstName,lastName,studentId].every(v=>typeof v==='string'&&v.trim())||typeof email!=='string'||!/^\S+@\S+\.\S+$/.test(email)||typeof password!=='string'||password.length<12||Buffer.byteLength(password)>72||!Number.isInteger(Number(year))||year<1||year>8)return res.status(400).json({error:'Invalid student details'});const programme=await get('SELECT p.name,d.name AS department FROM programmes p JOIN departments d ON d.id=p.department_id WHERE p.id=? AND p.is_active=1 AND d.is_active=1',[programmeId]);if(!programme)return res.status(400).json({error:'Select an active programme'});const hash=await bcrypt.hash(password,12);const result=await transaction(async()=>{const result=await run("INSERT INTO users(login_id,email,password_hash,role,display_name,program,department,year) VALUES(?,?,?,'student',?,?,?,?)",[studentId.trim(),email,hash,`${firstName} ${lastName}`,programme.name,programme.department,year]);await run('INSERT INTO students(user_id,student_id,first_name,last_name,program,department,year) VALUES(?,?,?,?,?,?,?)',[result.lastID,studentId.trim(),firstName,lastName,programme.name,programme.department,year]);return result;});res.status(201).json({id:result.lastID});}catch(e){if(e.code==='SQLITE_CONSTRAINT')return res.status(409).json({error:'Login or email already exists'});next(e);}});
+module.exports=router;

@@ -1,9 +1,10 @@
-require('dotenv').config();
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || process.env.JWT_SECRET.startsWith('your-')) throw new Error('JWT_SECRET must be a private random secret of at least 32 characters');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const { getDb, closeDb } = require('./config/db');
+const { get, closeDb } = require('./config/db');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -22,23 +23,26 @@ app.get('/', (req, res) => res.json({
     auth: '/api/auth',
     records: '/api/records',
     admin: '/api/admin',
-    student: '/api/student'
+    student: '/api/students'
   }
 }));
 
-app.get('/api/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
+app.get(['/health', '/api/health'], async (req, res) => { try { await get('SELECT 1'); res.json({ status: 'ok', database: 'connected' }); } catch { res.status(503).json({ status: 'error', database: 'disconnected' }); } });
 
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/records', require('./routes/recordRoutes'));
 app.use('/api/admin', require('./routes/adminRoutes'));
-app.use('/api/student', require('./routes/studentRoutes'));
+app.use('/api/students', require('./routes/studentRoutes'));
 
-app.use((err, req, res, next) => { console.error(err.stack); res.status(500).json({ error: 'Internal server error' }); });
+app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
+app.use((err, req, res, next) => { console.error(err.stack); res.status(err.status || 500).json({ error: err.status === 400 ? 'Invalid JSON request' : 'Internal server error' }); });
 
-const server = app.listen(PORT, () => { getDb(); console.log(`Server running on port ${PORT}`); });
+if (require.main === module) {
+const server = app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 
 const shutdown = () => { server.close(() => { closeDb(); process.exit(0); }); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
+}
 module.exports = app;

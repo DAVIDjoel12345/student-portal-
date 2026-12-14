@@ -14,6 +14,8 @@ const getDb = () => {
       if (err) console.error('Database connection error:', err.message);
       else console.log('Connected to SQLite database');
     });
+    db.run('PRAGMA foreign_keys = ON');
+    db.configure('busyTimeout', 5000);
   }
   return db;
 };
@@ -28,16 +30,34 @@ const closeDb = () => {
   }
 };
 
-const run = (sql, params = []) => new Promise((resolve, reject) => {
+const rawRun = (sql, params = []) => new Promise((resolve, reject) => {
   getDb().run(sql, params, function(err) { if (err) reject(err); else resolve(this); });
 });
 
-const get = (sql, params = []) => new Promise((resolve, reject) => {
+const rawGet = (sql, params = []) => new Promise((resolve, reject) => {
   getDb().get(sql, params, (err, row) => { if (err) reject(err); else resolve(row); });
 });
 
-const all = (sql, params = []) => new Promise((resolve, reject) => {
+const rawAll = (sql, params = []) => new Promise((resolve, reject) => {
   getDb().all(sql, params, (err, rows) => { if (err) reject(err); else resolve(rows); });
 });
 
-module.exports = { getDb, closeDb, run, get, all };
+// A transaction owns the connection until commit; unrelated requests queue behind it.
+const { AsyncLocalStorage } = require('async_hooks');
+const context = new AsyncLocalStorage();
+let pending = Promise.resolve();
+const schedule = fn => {
+  if (context.getStore()) return fn();
+  const result = pending.then(fn);
+  pending = result.catch(() => {});
+  return result;
+};
+const run = (...args) => schedule(() => rawRun(...args));
+const get = (...args) => schedule(() => rawGet(...args));
+const all = (...args) => schedule(() => rawAll(...args));
+const transaction = fn => schedule(() => context.run(true, async () => {
+  await rawRun('BEGIN IMMEDIATE');
+  try { const value = await fn(); await rawRun('COMMIT'); return value; }
+  catch (error) { await rawRun('ROLLBACK'); throw error; }
+}));
+module.exports = { getDb, closeDb, run, get, all, transaction };

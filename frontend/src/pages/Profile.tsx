@@ -27,23 +27,13 @@ const Profile = () => {
   }, [user?.role]);
   useEffect(() => { if (user?.role === 'admin' && location.search.includes('view=catalog')) setAdminView('catalog'); }, [location.search, user?.role]);
   const reloadUsers = async (query = userSearch) => { const data = await adminService.getUsers(`?q=${encodeURIComponent(query)}`); setUsers(data.users || []); };
-  const verifyAdmin = async () => {
-    const password = window.prompt('Re-enter your administrator password');
-    if (!password) throw new Error('Verification cancelled');
-    await adminService.startStepUp(password);
-    const otp = window.prompt('Enter the six-digit code sent to your registered email');
-    if (!otp) throw new Error('Verification cancelled');
-    const result = await adminService.verifyStepUp(otp);
-    return result.stepUpToken as string;
-  };
   const create = async (event: React.FormEvent) => {
     event.preventDefault(); setBusy(true); setError('');
     try {
-      const stepUpToken = await verifyAdmin();
       if (form.role === 'student') {
         const [firstName, ...last] = form.displayName.trim().split(/\s+/);
-        await studentService.createStudent({ firstName, lastName: last.join(' ') || firstName, email: form.email, studentId: form.studentId, programmeId: Number(form.programmeId), year: Number(form.year), loginId: form.loginId, password: form.password }, stepUpToken);
-      } else await adminService.createUser(form, stepUpToken);
+        await studentService.createStudent({ firstName, lastName: last.join(' ') || firstName, email: form.email, studentId: form.studentId, programmeId: Number(form.programmeId), year: Number(form.year), loginId: form.loginId, password: form.password });
+      } else await adminService.createUser(form);
       setForm({ loginId: '', email: '', role: 'staff', displayName: '', password: '', studentId: '', programmeId: '', year: '1', department: '' });
       await reloadUsers();
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not create account'); }
@@ -52,14 +42,14 @@ const Profile = () => {
   const changeStatus = async (account: any) => {
     const reason = window.prompt(`Reason for ${account.is_active ? 'deactivating' : 'activating'} ${account.login_id} (required)`);
     if (!reason) return;
-    try { const token = await verifyAdmin(); await adminService.setUserActive(account.id, !account.is_active, reason, token); await reloadUsers(); }
+    try { await adminService.setUserActive(account.id, !account.is_active, reason); await reloadUsers(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not update account'); }
   };
   const changeRole = async (account: any, role: string) => {
     if (role === account.role) return;
     const reason = window.prompt(`Reason for changing ${account.login_id} to ${role} (at least 10 characters)`);
     if (!reason) { await reloadUsers(); return; }
-    try { const token = await verifyAdmin(); await adminService.setUserRole(account.id, role, reason, token); await reloadUsers(); }
+    try { await adminService.setUserRole(account.id, role, reason); await reloadUsers(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Could not change role'); }
   };
   const savePhone = async (event: React.FormEvent) => { event.preventDefault(); setError(''); try { await profileService.updatePhone(phone); setProfile({ ...profile, phone }); setActivity(await profileService.getActivity()); } catch (e) { setError(e instanceof Error ? e.message : 'Unable to update phone'); } };
@@ -68,7 +58,7 @@ const Profile = () => {
   if (user?.role === 'admin') return <div className="profile admin-users">
     <div className="page-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>{adminView === 'accounts' ? 'User accounts' : 'Academic catalogue'}</h1><p className="muted">Manage account access and the academic structure in dedicated workspaces.</p></div></div>
     <div className="catalog-tabs admin-view-tabs" role="tablist" aria-label="Administration sections"><button type="button" role="tab" aria-selected={adminView==='accounts'} className={adminView==='accounts'?'active':''} onClick={() => setAdminView('accounts')}>User accounts</button><button type="button" role="tab" aria-selected={adminView==='catalog'} className={adminView==='catalog'?'active':''} onClick={() => setAdminView('catalog')}>Academic catalogue</button></div>
-    {adminView === 'catalog' ? <AcademicCatalog verifyAdmin={verifyAdmin} /> : <>
+    {adminView === 'catalog' ? <AcademicCatalog /> : <>
     {error && <p className="form-error" role="alert">{error}</p>}
     <section className="profile-card"><h2>Create account</h2><form className="account-form" onSubmit={create}>
       <label>Full name<input required value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} /></label>
