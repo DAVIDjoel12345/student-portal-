@@ -174,7 +174,7 @@ test('Railway production startup migrates a persistent database and starts the I
  const fs=require('node:fs');
  const directory=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'portal-startup-'));
  const databasePath=require('node:path').join(directory,'volume','portal.db');
- const child=spawn(process.execPath,[require('node:path').join(__dirname,'../server.js')],{env:{...process.env,NODE_ENV:'production',DATABASE_PATH:databasePath,PORT:'0',TRUST_PROXY:'true'},stdio:['ignore','pipe','pipe']});
+ const child=spawn(process.execPath,[require('node:path').join(__dirname,'../server.js')],{env:{...process.env,NODE_ENV:'production',DATABASE_PATH:databasePath,PORT:'0',TRUST_PROXY:'true',ADMIN_LOGIN_ID:'startup-admin',ADMIN_EMAIL:'startup@example.test',ADMIN_PASSWORD:'Private-startup-password!',BREVO_API_KEY:'',BREVO_FROM_EMAIL:''},stdio:['ignore','pipe','pipe']});
  let startup='';child.stderr.on('data',chunk=>{startup+=chunk;});
  try{
   const port=await new Promise((resolve,reject)=>{
@@ -187,6 +187,10 @@ test('Railway production startup migrates a persistent database and starts the I
   assert.equal(response.status,200);assert.equal((await response.json()).database,'connected');
   assert.match(startup,/migrations finished; opening HTTP listener on 0\.0\.0\.0/);
   assert.ok(fs.existsSync(databasePath));
+  const login=await fetch(`http://127.0.0.1:${port}/api/auth/login`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({loginId:'startup-admin',password:'Private-startup-password!'})});
+  // Credentials were accepted; no real email is sent without test mail configuration.
+  assert.equal(login.status,503);
+  assert.match(startup,/Configured administrator account is ready/);
  }finally{if(child.exitCode===null){child.kill('SIGTERM');await new Promise(resolve=>child.once('exit',resolve));}fs.rmSync(directory,{recursive:true,force:true});}
 });
 

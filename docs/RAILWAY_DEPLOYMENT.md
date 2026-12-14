@@ -52,19 +52,15 @@ Use these settings:
 
 Nginx listens on Railway's `PORT`, defaulting to 80 for Docker Compose. Update backend `CORS_ORIGIN` to match the frontend's exact HTTPS origin without a trailing slash. Changes to `VITE_API_URL` require a frontend rebuild.
 
-## First administrator
+## Administrator credentials in Railway
 
-After the backend is healthy, use a shell in the running backend service so the volume is mounted:
+Set `ADMIN_LOGIN_ID`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` in the **backend** service Variables, then deploy/restart. Optionally set `ADMIN_DISPLAY_NAME`. Use a private password of at least 12 characters. Existing configured passwords of at least 8 characters are supported for compatibility; the limit is 72 UTF-8 bytes. No default credentials are used.
 
-```sh
-BOOTSTRAP_ADMIN_LOGIN=<private-login> \
-BOOTSTRAP_ADMIN_EMAIL=<your-email> \
-BOOTSTRAP_ADMIN_NAME='Portal Administrator' \
-BOOTSTRAP_ADMIN_PASSWORD='<private-password>' \
-npm run bootstrap-admin
-```
+Startup creates the configured administrator if absent. If that login already belongs to an administrator, startup synchronizes the configured email/password; password or email changes invalidate existing sessions. Unchanged credentials preserve sessions. A login or email belonging to a different account is rejected. A suspended account stays suspended; a second active administrator must restore its access.
 
-Passwords need at least 12 characters and at most 72 UTF-8 bytes. Bootstrap does not reset an existing account. Test OTP delivery to the registered email before inviting users.
+Sign in using `ADMIN_LOGIN_ID`, then complete the OTP sent to `ADMIN_EMAIL`. `ADMIN_ROLE` is not used; this managed account always has the admin role. `BOOTSTRAP_ADMIN_LOGIN/EMAIL/PASSWORD/NAME` are accepted as fallback variable names. Local `.env` edits do not change Railway variables.
+
+The one-off `npm run bootstrap-admin` and `npm run reset-admin-password` commands remain available. If a password is managed through startup variables, update the variable as well or the next restart will restore its configured value.
 
 ## If the backend crashes
 

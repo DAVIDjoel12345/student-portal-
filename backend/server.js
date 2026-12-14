@@ -55,7 +55,9 @@ if (require.main === module) {
     console.error('API startup timed out before the HTTP listener became ready');
     process.exit(1);
   }, 120000);
-  require('./scripts/migrate').runMigrations().then(() => {
+  require('./scripts/migrate').runMigrations().then(async () => {
+    const admin = await require('./services/configuredAdmin').provisionConfiguredAdmin();
+    if (admin.configured) console.log('Configured administrator account is ready');
     console.log(`API startup: migrations finished; opening HTTP listener on 0.0.0.0:${PORT}`);
     const server = app.listen(PORT, '0.0.0.0', () => {
       clearTimeout(startupTimeout);

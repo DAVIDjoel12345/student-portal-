@@ -25,6 +25,8 @@ npm run bootstrap-admin
 npm start
 ```
 
+Alternatively, explicitly set `ADMIN_LOGIN_ID`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` on the backend. Startup creates or synchronizes that administrator from these variables; changes take effect after restarting. Sign-in still requires email OTP.
+
 Bootstrap requires a password of at least 12 characters and at most 72 UTF-8 bytes. It never overwrites an existing login. Migrations do not create default accounts or passwords. Previously created accounts retain their credentials; reset any old default password with `RESET_ADMIN_LOGIN` and `RESET_ADMIN_PASSWORD` using `npm run reset-admin-password` from `backend`.
 
 In another terminal, from the project root:
